@@ -1,0 +1,5 @@
+deepagents>=0.1.0
+langchain-google-genai>=3.0.0
+python-dotenv>=1.0.1
+yfinance>=0.2.40
+ddgs>=9.0.0
