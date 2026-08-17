@@ -84,6 +84,30 @@ in the transcript.
   twice in a row and the second run's transcript will show the agent
   recalling its own prior note instead of re-researching from scratch.
 
+## API (api.py) — non-blocking human-in-the-loop
+
+`main.py` is unchanged; `api.py` wraps the same `agent`/`checkpointer`/`store`
+objects in FastAPI so approvals happen over HTTP instead of a blocking
+`input()` loop.
+
+```bash
+uvicorn api:app --reload
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /triage/{ticker}` | Start (or continue) a run. Returns `{"status": "completed", ...}` or `{"status": "interrupted", "pending_approval": [...]}` — never blocks. |
+| `POST /triage/{ticker}/decisions` | Resume with one `{type: approve\|edit\|reject, ...}` per pending call, in order. Returns the same completed/interrupted shape. |
+| `GET /triage/{ticker}/state` | Current snapshot (messages, todos, next node, whether it's paused) without advancing anything. Safe to poll. |
+| `GET /triage/{ticker}/checkpoints` | Raw checkpointer contents for the thread — one row per graph step. |
+| `GET /triage/{ticker}/findings` | The findings file straight off disk. |
+| `GET /memory` | Every namespace/key/value currently in the long-term store. |
+| `GET /memory/{namespace}` | Same, scoped to one namespace. |
+
+Typical flow: `POST /triage/NVDA` → interrupted → a reviewer inspects
+`pending_approval` (in their own time, no server thread waiting) →
+`POST /triage/NVDA/decisions` with their choice → repeat until `completed`.
+
 ## Notes / where to take this next
 
 - **Model**: set via `DEEPAGENTS_MODEL` in `.env` — any `google_genai:...`

@@ -14,7 +14,7 @@ import sys
 
 from dotenv import load_dotenv
 from deepagents import create_deep_agent
-from deepagents.backends.filesystem import FilesystemBackend
+from deepagents.backends import CompositeBackend, FilesystemBackend, StoreBackend
 from deepagents.middleware.summarization import create_summarization_tool_middleware
 from langgraph.types import Command
 
@@ -47,22 +47,38 @@ news_researcher_subagent : SubAgent = SubAgent(
     tools=[search_recent_news],
 )
 
-backend = FilesystemBackend(root_dir=BASE_DIR)
+MEMORY_FILE = "/memories/triage-notes.md"
+# Agent-scoped: every ticker/thread reads and writes the SAME memory file,
+# so the agent accumulates a running log across tickers and runs.
+MEMORY_NAMESPACE = ("stock-anomaly-agent",)
+
+# Everything else (findings/<TICKER>.md) goes to real disk via
+# FilesystemBackend; only the /memories/ path is routed to the persistent
+# Store. This is the actual mechanism deepagents uses for long-term memory
+# -- there is no separate "enable long-term memory" flag.
+backend = CompositeBackend(
+    default=FilesystemBackend(root_dir=BASE_DIR),
+    routes={
+        MEMORY_FILE.rsplit("/", 1)[0] + "/": StoreBackend(
+            namespace=lambda rt: MEMORY_NAMESPACE
+        ),
+    },
+)
 checkpointer = build_checkpointer()  # required for both HITL and cross-run resume
-store = build_store()  # long-term, cross-thread memory
+store = build_store()  # backs the /memories/ route above
 
 agent = create_deep_agent(
     model=MODEL,
     tools=[get_stock_snapshot, search_recent_news, escalate_to_compliance],
     subagents=[news_researcher_subagent],
     backend=backend,
+    memory=[MEMORY_FILE],
     skills=[
         os.path.join(SKILLS_DIR, "anomaly-triage"),
         os.path.join(SKILLS_DIR, "compliance-escalation"),
     ],
     checkpointer=checkpointer,
     store=store,
-    # use_longterm_memory=True,  # adds save/recall-memory tools automatically
     response_format=TriageResult,
     # Manual "/compact"-style tool on top of the automatic compaction
     # create_deep_agent already does at ~85% context usage.
@@ -71,6 +87,9 @@ agent = create_deep_agent(
         # Finalizing the findings file is consequential -- let a human
         # review/edit/reject it before it's persisted.
         "write_file": True,
+        # edit_file is what updates /memories/triage-notes.md -- gate it too,
+        # since anything written there is shared across every future run.
+        "edit_file": True,
         # Notifying compliance is the most consequential action this agent
         # can take -- always gated, no default-approve.
         "escalate_to_compliance": True,
@@ -78,8 +97,9 @@ agent = create_deep_agent(
     system_prompt=(
         "You are a stock-anomaly triage agent. For any ticker you're asked "
         "about:\n"
-        "1. Before doing new research, check your long-term memory for prior "
-        "notes on this ticker and reuse them if still relevant.\n"
+        f"1. {MEMORY_FILE} is loaded into your context automatically if it "
+        "exists -- check it for prior notes on this ticker before doing new "
+        "research, and reuse them if still relevant.\n"
         "2. Call get_stock_snapshot to pull the last 5 trading days of price "
         "and volume.\n"
         "3. Consult the anomaly-triage skill to classify the 3-day move's "
@@ -90,8 +110,9 @@ agent = create_deep_agent(
         "5. Write your findings to findings/<TICKER>.md using write_file.\n"
         "6. Consult the compliance-escalation skill to decide whether this "
         "ticker needs escalating, and if so call escalate_to_compliance.\n"
-        "7. Save a short note to long-term memory summarizing what you found "
-        "for this ticker, so a future run doesn't repeat the research.\n"
+        f"7. Use edit_file to append a short dated entry to {MEMORY_FILE} "
+        "summarizing what you found for this ticker (severity + one-line "
+        "cause), so a future run doesn't repeat the research.\n"
         "Always state the severity tier explicitly in your final summary."
     ),
 )
