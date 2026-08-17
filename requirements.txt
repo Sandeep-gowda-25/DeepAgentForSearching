@@ -3,3 +3,5 @@ langchain-google-genai>=3.0.0
 python-dotenv>=1.0.1
 yfinance>=0.2.40
 ddgs>=9.0.0
+langgraph-checkpoint-sqlite>=2.0.0
+pydantic>=2.7

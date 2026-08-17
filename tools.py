@@ -48,6 +48,23 @@ def get_stock_snapshot(ticker: str) -> dict:
 
 
 @tool
+def escalate_to_compliance(ticker: str, severity: str, reason: str) -> str:
+    """Escalate a ticker to the compliance/risk team for human review.
+
+    This is a consequential, notification-sending action — it is gated with
+    interrupt_on in main.py so a human must approve it before it "sends".
+    Swap the body for a real Slack/PagerDuty/email call in production.
+
+    Args:
+        ticker: Stock ticker symbol.
+        severity: The severity tier from the anomaly-triage skill (e.g. "Severe").
+        reason: 1-3 sentence justification, citing the price move and driver found.
+    """
+    # In production: post to Slack/PagerDuty/ticketing system here.
+    return f"Escalation filed for {ticker} (severity={severity}): {reason}"
+
+
+@tool
 def search_recent_news(query: str, max_results: int = 5) -> list[dict]:
     """Search the web for recent news relevant to a query.
 
