@@ -22,7 +22,8 @@ from langchain_core.runnables.config import RunnableConfig
 
 from main import agent, checkpointer, store
 from uuid import uuid4
-
+from langfuse.langchain import CallbackHandler
+handler = CallbackHandler()
 app = FastAPI(title="Stock Anomaly Triage API")
 
 
@@ -32,7 +33,7 @@ app = FastAPI(title="Stock Anomaly Triage API")
 
 def _config(ticker: str) -> RunnableConfig:
     # return {"configurable": {"thread_id": f"triage-{ticker.upper()}"}}
-    return RunnableConfig(configurable={"thread_id": str(uuid4())})
+    return RunnableConfig(configurable={"thread_id": str(uuid4())},callbacks=[handler])
 
 
 def _serialize_messages(messages: list) -> list[dict]:
@@ -114,7 +115,7 @@ class TriageStartIn(BaseModel):
 # Run lifecycle — no blocking wait anywhere; each call advances one step
 # --------------------------------------------------------------------------
 
-@app.post("/triage/{config_id}}")
+@app.post("/triage/{ticker}")
 def start_triage(ticker: str, body: TriageStartIn = TriageStartIn()):
     """Start (or continue, if the thread already exists) a triage run.
 
@@ -122,7 +123,7 @@ def start_triage(ticker: str, body: TriageStartIn = TriageStartIn()):
     the tool call that needs human approval -- it never blocks waiting for
     that approval. Call POST /triage/{ticker}/decisions to supply it.
     """
-    config=_config(ticker)
+    config =_config(ticker)
     question = body.question or (
         f"Check {ticker} for any unusual price action in the last 3 days "
         "and explain the cause if there is one."
@@ -141,7 +142,7 @@ def submit_decisions(config_id: str, decisions: list[DecisionIn]):
     Order must match the order returned in `pending_approval` from the last
     /triage/{ticker} or /triage/{ticker}/decisions response.
     """
-    config = RunnableConfig(configurable={"thread_id": config_id})
+    config = RunnableConfig(configurable={"thread_id": config_id},callbacks=[handler])
     snapshot = agent.get_state(config)
     if not snapshot.next:
         raise HTTPException(400, "This thread has no pending interrupt to resume.")
@@ -167,7 +168,7 @@ def submit_decisions(config_id: str, decisions: list[DecisionIn]):
 def get_state(config_id: str):
     """Current snapshot: state values (messages, todos, ...), next node(s),
     and any pending interrupt. Does not advance execution."""
-    config = RunnableConfig(configurable={"thread_id": config_id})
+    config = RunnableConfig(configurable={"thread_id": config_id},callbacks=[handler])
     snapshot = agent.get_state(config)
     if snapshot.values == {}:
         raise HTTPException(404, f"No run found for config_id '{config_id}'.")
@@ -185,7 +186,7 @@ def list_checkpoints(config_id: str, limit: int = 20):
     """Raw checkpointer contents for this thread: one entry per graph step,
     most recent first. This is the literal "what's in the checkpointer"
     view -- each row is a point the run could be resumed/rewound from."""
-    config = RunnableConfig(configurable={"thread_id": config_id})
+    config = RunnableConfig(configurable={"thread_id": config_id},callbacks=[handler])
     rows = []
     for tup in checkpointer.list(config, limit=limit):
         values = tup.checkpoint.get("channel_values", {})
@@ -212,7 +213,7 @@ def get_findings(config_id: str):
     from main import BASE_DIR
 
     # Assuming the ticker is stored in the agent's state
-    config = RunnableConfig(configurable={"thread_id": config_id})
+    config = RunnableConfig(configurable={"thread_id": config_id},callbacks=[handler])
     snapshot = agent.get_state(config)
     ticker = str(snapshot.values.get("ticker"))
 

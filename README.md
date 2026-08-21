@@ -91,7 +91,7 @@ objects in FastAPI so approvals happen over HTTP instead of a blocking
 `input()` loop.
 
 ```bash
-uvicorn api:app --reload
+uvicorn api:app --port 8080
 ```
 
 | Endpoint | Purpose |

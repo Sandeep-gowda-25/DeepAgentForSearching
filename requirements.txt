@@ -7,3 +7,4 @@ langgraph-checkpoint-sqlite>=2.0.0
 pydantic>=2.7
 fastapi>=0.115
 uvicorn>=0.30
+langfuse>=3.0
